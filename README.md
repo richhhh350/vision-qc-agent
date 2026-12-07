@@ -3,45 +3,63 @@
 ![CPU checks](https://github.com/richhhh350/vision-qc-agent/actions/workflows/ci.yml/badge.svg)
 ![Version](https://img.shields.io/badge/version-2.0.0-blue)
 
-**v2 CPU 研究版已实现。** 正式 Anomalib PatchCore / EfficientAD、原图切片定位、二级 U-Net、真实数据三种子主动学习、模型注册与回滚已接入。自动放行仍关闭；功能完成不等于研究指标或产线风险验收通过。使用方法见 [v2 使用与复现](docs/v2使用与复现.md)，实测见 [v2 验证报告](docs/v2验证报告.md)。下方保留 v1 轻量演示入口，旧版本仍可运行。
+**当前研究主线为 v2 CPU 版：基于 Anomalib PatchCore 的工业表面缺陷检测、定位与风险分流。** 已接入 EfficientAD 对照、二级 U-Net、人工反馈训练、模型注册与回滚，可通过 FastAPI / Streamlit 使用。自动放行仍关闭，系统保留报警与人工复核。
 
-**Visual Quality Inspection Agent · CPU anomaly detection, calibrated routing and active learning**
+## v2 主要结果
 
-一个可以在 Windows CPU 上运行的异常检测、校准路由、人工复核和主动学习原型。完整研究方案见 [项目计划书](docs/项目计划书.md)。
+以下检测与风险结果来自**开发集选中的 PatchCore / 256 等比例配置**，不是按测试集最高分选择模型。
 
-**主评测使用公开数据集，完整保留官方测试集。合成 demo 仅作工程检查。** 五个数据集的接入命令、协议和数据来源见 [公开数据集评测](docs/公开数据集评测.md)。
+| KolektorSDD2 实测项目 | v2 结果 |
+|---|---|
+| 一级检测器训练 | **1,042 张正常图像** |
+| 完整官方测试集 | **1,004 张**，其中 110 张缺陷 |
+| 图像级 AUROC | **0.9343** |
+| 原图像素级 AUROC | **约 0.9899**，分箱近似 |
+| 候选策略风险验收 | 50 个缺陷样本中误放行 **2 个** |
+| 缺陷误放行率单侧 95% 上界 | **12.06%（约 12.1%）**，未达到 1% 目标 |
+| 当前自动放行 | **关闭** |
+| 完整演示策略 HTTP p95 | **227.3 ms**，CPU、单并发、200 次请求 |
 
-**当前默认模型是自研的轻量 patch memory 基线，不是论文版 PatchCore。脚本生成的合成数据和结果只验证流程，不代表工业性能。**
+HTTP 压测使用上述一级模型加条件调用的二级 U-Net，包含解码、路由、叠图与 SQLite 等开销；硬件为 i7-1360P，4 个推理线程，batch=1，预热 10 次。该延迟不等同于纯模型推理时间，也不外推至其他硬件、样本比例或并发量。
 
-## v1 实测与 v2 方向
+完整官方测试集用于持续基准比较，并非新的最终盲测。风险验收样本不足以证明 1% 目标；关闭放行后的零误放行不能解释为风险验收通过。像素 AUROC 接近 0.990 不代表所有缺陷区域均能准确定位。
 
-| KolektorSDD2 实测项目 | 结果 |
-|---|---:|
-| 完整官方测试集 | 1,004 张，其中 110 张缺陷 |
-| 主检测 Image AUROC | **0.928229** |
-| CPU 检测 p50 / p95 | 2.40 / 3.65 ms，不含解码、HTTP、路由 |
-| 独立路由风险验收 | 未通过；漏检率 95% 上界 6.33% |
-| 当前自动放行 | **关闭**，守门后人工复核率 80.58% |
+[完整 v2 验证报告](docs/v2验证报告.md) · [机器可读结果](results/v2/summary.json) · [HTTP 压测记录](results/v2/http-benchmark.json) · [使用与复现](docs/v2使用与复现.md)
 
-[v1 发布说明](docs/releases/v1.0.0.md) · [完整实测说明](docs/验证结果.md) · [机器可读结果](results/v1/README.md) · **[v2 加强版规划](docs/v2加强版规划.md)**
+## v2 已实现
 
-v2 优先接入真实 PatchCore / EfficientAD、原分辨率定位和独立风险验收，然后验证二级分割与真实主动学习收益。v2 中的目标尚未实现。
+- **检测与定位：**正式 Anomalib PatchCore、CPU 预算版 EfficientAD；等比例缩放与切片推理，输出原图坐标热力图和候选框。
+- **风险分流：**独立概率拟合、类别条件 conformal 预测集合、精确二项风险上界；证据不足、证书失效或策略变化时关闭放行。
+- **人工反馈：**正常反馈更新一级训练集，带掩膜的缺陷反馈训练二级 U-Net；二级输出只供人工复核参考，不参与自动放行。
+- **服务与版本：**FastAPI、中文 Streamlit、SQLite 反馈记录、后台候选训练、模型注册与回滚；切换后需显式重启服务。
+- **实验与导出：**真实数据池的四种选样策略、三个种子主动学习对照；PyTorch / ONNX 数值与路由核验。
 
-![中文质检看板](docs/看板截图.png)
+PatchCore、EfficientAD 和 U-Net 已在本机真实数据实验中训练并接入 v2 服务。EfficientAD 是明确记录的 CPU 预算配置，不能视为完整论文配方复现。尚未证明主动学习节省标注成本或降低复核率；真实产线风险验收、GPU 性能、VLM 和热更新仍未完成。
 
-## 已实现
+## v2 快速开始（推荐研究入口）
 
-- 正常图像训练、异常分数、热力图与候选框。
-- 独立分数概率拟合、按标签分组的 conformal 预测集合、漏检率精确单侧置信上界。
-- 放行 / 报警 / 人工复核；未知类别、图像统计漂移、验收证据不足进入复核。
-- FastAPI、中文 Streamlit、SQLite 反馈历史、冲突检测、重复上传幂等及约 5% 抽检。
-- random / uncertainty / coreset 选样；人工标注生成候选模型；新独立数据重新校准。
-- 路由对照、鲁棒性、主动学习曲线；CPU 延迟基准；等价 PyTorch / ONNX Runtime 导出与对比。
-- MVTec AD / VisA / BTAD / KolektorSDD2 / MVTec LOCO 本地数据导入；真实 PatchCore / EfficientAD 可选训练脚本。
+先克隆仓库，再按 [v2 使用与复现](docs/v2使用与复现.md) 完成环境、数据清单和预训练权重准备；数据、模型权重与虚拟环境不随仓库分发。准备完成后训练开发集选中的配置并启动：
 
-可选深度模型尚未在本机训练，也尚未接入默认推理服务。U-Net/YOLO、VLM、GPU 性能及产线验证留待真实数据阶段，见计划书的实施边界。
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/setup-v2.ps1
+.\.venv-v2\Scripts\python.exe scripts/v2.py train --manifest data/ksdd2-v2.csv --output runs/my-v2 --config configs/v2/patchcore-letterbox256.json
+powershell -ExecutionPolicy Bypass -File scripts/start.ps1 -V2 -Run runs/my-v2 -State runs/state-v2
+```
 
-## 快速开始
+上面的启动命令使用显式 `-V2` 参数。二级反馈、独立重校准、ONNX 与回滚的完整步骤见复现说明；完整演示策略及其压测条件见验证报告。Windows 实测依赖记录在 `requirements-v2-tested.txt`。
+
+看板：<http://127.0.0.1:8501>；API 文档：<http://127.0.0.1:8000/docs>。
+
+## 历史版本：v1 轻量基线
+
+v1 使用自研轻量 patch memory，**不是论文版 PatchCore**。不带 `-V2` 的旧演示命令仍使用 v1；这一点不适用于上面的 v2 深度模型。v1 的图像级 AUROC **0.928229**、风险上界 **6.33%** 属于旧配置，不能与 v2 的 **0.9343 / 12.06%** 混用。两版训练划分与定位评估口径不同，不把差值当作受控模型消融。
+
+[v1 发布说明](docs/releases/v1.0.0.md) · [v1 验证结果](docs/验证结果.md) · [v1 结果快照](results/v1/README.md) · [历史 v2 规划](docs/v2加强版规划.md)
+
+<details>
+<summary>展开 v1 轻量演示、训练与反馈命令</summary>
+
+### v1 快速开始
 
 需要 Python 3.11+。CPU 版已在 Windows / Python 3.14 本地验证。新电脑先克隆并生成演示模型：
 
@@ -52,7 +70,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
 powershell -ExecutionPolicy Bypass -File scripts/start.ps1
 ```
 
-已运行过 setup 的电脑只需执行 start。数据集、虚拟环境和训练模型不随 Git 仓库分发；真实数据版本请先完成 [下载与训练](docs/公开数据集评测.md)，再用 `scripts/start.ps1 -Run runs/ksdd2-routing -State runs/state-ksdd2` 启动。当前实测模型未通过 1% 漏检风险验收，保留报警与人工复核，自动放行关闭；结果快照见 `results/v1/`。
+已运行过 setup 的电脑只需执行 start。数据集、虚拟环境和训练模型不随 Git 仓库分发；真实数据版本请先完成 [下载与训练](docs/公开数据集评测.md)，再用 `scripts/start.ps1 -Run runs/ksdd2-routing -State runs/state-ksdd2` 启动。v1 实测模型未通过 1% 漏检风险验收，保留报警与人工复核，自动放行关闭；结果快照见 `results/v1/`。
 
 看板：<http://127.0.0.1:8501>；API 文档：<http://127.0.0.1:8000/docs>。默认仅监听本机。日志与进程信息保存在 `runs/`。
 
@@ -73,7 +91,7 @@ python -m venv .venv
 
 项目不自动读取 `.env`，本地请用 PowerShell 环境变量设置；Compose 会读取 `.env`。`.env.example` 列出了可用变量。
 
-## 训练与实验
+### v1 训练与实验
 
 ```powershell
 .\.venv\Scripts\python.exe -m vision_qc.cli train --manifest data/your_manifest.csv --output runs/product-a
@@ -91,7 +109,7 @@ python -m venv .venv
 
 `experiments` 的主动学习曲线是固定 pool 上的离线 oracle 仿真；缺陷标签不会进入正常记忆库。由于选样使用原校准数据，这些自适应曲线没有复用校准的覆盖保证。比较多个种子时分别指定 `--seed`。
 
-## 人工反馈闭环
+### v1 人工反馈闭环
 
 ```powershell
 .\.venv\Scripts\python.exe -m vision_qc.cli retrain --run runs/demo --state runs/state --output runs/candidate-01
@@ -102,6 +120,8 @@ python -m venv .venv
 候选版本关闭自动放行；旧模型与旧标签历史保留。`recalibrate` 固定候选权重，拒绝与历史实验或反馈图像重叠的校准/验收样本。只有新的风险上界通过，才可能重新开启放行。
 
 切换版本：停止现有服务后，执行 `scripts/start.ps1 -Run runs/calibrated-01`；回滚时换回 `runs/demo` 或旧生产目录。当前是显式重启切换，不做热更新。
+
+</details>
 
 ## 数据清单
 
@@ -121,30 +141,18 @@ a002,images/scratch.png,pcb,calibration,1,batch02-part03,masks/scratch.png
 .\.venv\Scripts\python.exe scripts/benchmark_public.py --manifest data/bottle.csv --output runs/bottle-main
 ```
 
-默认 `--protocol official`：所有官方训练正常图进入 train，官方训练缺陷（若有）放入 pool，完整官方测试集保留为 test。主评测用 `benchmark_public.py`，只报告检测与定位，不生成风险证书。路由实验改用 `--protocol routing`，仅在官方训练部分继续划分。MVTec 等没有训练缺陷时，自动放行将保持关闭。真实数据需自行补充工件/批次 group；不同许可见计划书。
-
-## v2 正式深度模型
-
-本机已验证 Python 3.14、Anomalib 2.2.0、PyTorch 2.12.1。Windows 安装版本记录在 `requirements-v2-tested.txt`。v2 模型目录可直接用于同一 FastAPI / Streamlit 服务：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/setup-v2.ps1
-.\.venv-v2\Scripts\python.exe scripts/v2.py train --manifest data/ksdd2-v2.csv --output runs/my-v2 --config configs/v2/patchcore-letterbox256.json
-powershell -ExecutionPolicy Bypass -File scripts/start.ps1 -V2 -Run runs/my-v2 -State runs/state-v2
-```
-
-训练需要真实数据与预训练权重。完整准备、EfficientAD 对照、二级反馈、独立重校准、ONNX 和回滚命令见 [v2 使用与复现](docs/v2使用与复现.md)。`scripts/train_anomalib.py` 保留为旧的独立框架实验入口。
+以上导入与 `benchmark_public.py` 命令为旧基准入口。默认 `--protocol official`：所有官方训练正常图进入 train，官方训练缺陷（若有）放入 pool，完整官方测试集保留为 test。主评测用 `benchmark_public.py`，只报告检测与定位，不生成风险证书。路由实验改用 `--protocol routing`，仅在官方训练部分继续划分。MVTec 等没有训练缺陷时，自动放行将保持关闭。v2 使用 `prepare_v2_data.py` 生成 train/dev/prob_fit/calibration/acceptance/pool 划分，见 [v2 数据准备](docs/v2使用与复现.md)。真实数据需自行补充工件/批次 group；不同许可见 [第三方说明](docs/第三方说明.md)。
 
 ## Docker
 
-先在本机生成 `runs/demo` 后，执行 `docker compose up --build`。容器默认仅通过本机映射端口访问。Windows 上生成的绝对数据路径不适合直接在容器中重训练；容器训练请在容器内生成 manifest / 运行目录。Docker 文件已提供，本机未安装 Docker，未声称完成容器构建验证。
+v1 容器入口：先在本机生成 `runs/demo` 后，执行 `docker compose up --build`。容器默认仅通过本机映射端口访问。Windows 上生成的绝对数据路径不适合直接在容器中重训练；容器训练请在容器内生成 manifest / 运行目录。v2 另提供 `Dockerfile.v2`。本机未安装 Docker，两个容器入口均未声称完成构建验证。
 
 ## 目录
 
 ```
 src/vision_qc/      检测、校准、路由、队列、实验、服务和 CLI
 dashboard.py       中文操作界面
-scripts/           安装、启动、数据导入、绘图和可选深度训练
+scripts/           安装、启动、数据导入、绘图与 v1/v2 训练入口
 tests/             统计边界、数据隔离、API 与反馈集成测试
 docs/              完善后的计划书与实际验证结果
 results/v1/        不含原图和个人路径的汇总评测快照
